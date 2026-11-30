@@ -109,10 +109,11 @@ case "${1:-}" in
     chmod 600 "$t"; mv "$t" .env
     echo "Moved PAI_VAULT_KEY out of .env into $where and removed the line from .env." ;;
   *)
-    if have; then
-      k="$(read_key)"; PAI_VAULT_KEY="$k" exec docker compose "$@"
-    elif [ -n "${PAI_VAULT_KEY:-}" ]; then
+    # A key set explicitly in the environment wins, so every container in one session gets the same key.
+    if [ -n "${PAI_VAULT_KEY:-}" ]; then
       exec docker compose "$@"
+    elif have; then
+      k="$(read_key)"; PAI_VAULT_KEY="$k" exec docker compose "$@"
     elif [ -n "$(env_key)" ]; then
       echo "warning: the vault key is in .env in plain text. Run: scripts/pai-up migrate-key" >&2
       PAI_VAULT_KEY="$(env_key)" exec docker compose "$@"
