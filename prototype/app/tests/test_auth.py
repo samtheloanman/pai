@@ -159,9 +159,9 @@ def test_lockout_expires(client, monkeypatch):
 
 def test_repeated_wrong_pairing_codes_lock_pairing(client):
     phone = TestClient(main.app)
+    code = client.post("/api/devices/pairing").json()["code"]  # first: the lock after FREE_ATTEMPTS is only 1s long
     for _ in range(auth.FREE_ATTEMPTS):
         assert phone.post("/api/auth/pair", json={"code": "AAAAA-AAAAA", "name": "x"}).status_code == 401
-    code = client.post("/api/devices/pairing").json()["code"]
     assert phone.post("/api/auth/pair", json={"code": code, "name": "x"}).status_code == 429
 
 

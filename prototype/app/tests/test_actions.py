@@ -335,7 +335,8 @@ def test_hermes_system_prompt_wires_local_mail_and_files(tmp_path, monkeypatch):
 def test_file_tools_cannot_reach_vault_audit_or_keys(client, tmp_path, monkeypatch):
     import main
     monkeypatch.setattr(main, "DATA_DIR", str(tmp_path))
-    for n in ("pai.db", "pai.db-wal", "pai.db-shm", "audit.db", "audit.db-journal", "vault-key"):
+    sign_in(client)  # creates the real vault (pai.db) in tmp_path; the API needs a login
+    for n in ("audit.db", "audit.db-journal", "vault-key"):
         (tmp_path / n).write_text("secret", encoding="utf-8")
     files = tmp_path / "files"
     files.mkdir()
