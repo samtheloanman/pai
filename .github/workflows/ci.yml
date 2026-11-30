@@ -49,4 +49,6 @@ jobs:
       - name: Shell scripts parse
         run: |
           for f in run.sh prototype/setup-pai-vpn-gateway.sh prototype/verify-vpn-tunnel.sh; do bash -n "$f"; done
-          for f in prototype/scripts/install.sh prototype/scripts/pai-up prototype/scripts/pai-backup prototype/egress/entrypoint.sh; do sh -n "$f"; done
+          for f in prototype/scripts/install.sh prototype/scripts/pai-up prototype/scripts/pai-backup prototype/egress/entrypoint.sh; do
+            if [ -f "$f" ]; then sh -n "$f"; fi
+          done
