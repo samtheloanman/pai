@@ -396,10 +396,26 @@ export function Rules() {
 export function Memory() {
   const [list, setList] = useState(null)
   const [newMem, setNewMem] = useState('')
+  const [editingId, setEditingId] = useState(null)
+  const [editText, setEditText] = useState('')
   const [busy, setBusy] = useState(false)
   const load = () => api('/api/memories').then(setList)
   useEffect(() => { load() }, [])
   const forget = async (id) => { await api(`/api/memories/${id}`, { method: 'DELETE' }); load() }
+  const startEdit = (m) => { setEditingId(m.id); setEditText(m.text) }
+  const cancelEdit = () => { setEditingId(null); setEditText('') }
+  const saveEdit = async (id) => {
+    const text = editText.trim()
+    if (!text || busy) return
+    setBusy(true)
+    try {
+      await api(`/api/memories/${id}`, { method: 'PUT', body: JSON.stringify({ text }) })
+      cancelEdit()
+      load()
+    } finally {
+      setBusy(false)
+    }
+  }
   const addQuick = async (e) => {
     e.preventDefault()
     if (!newMem.trim() || busy) return
@@ -436,11 +452,28 @@ export function Memory() {
         <div className="ledger">
           {list.map((m) => (
             <div className="mem" key={m.id}>
-              <div>
-                <code>#{m.id}</code> <span>{m.text}</span>
-                {m.created && <div className="muted" style={{ fontSize: 12 }}>{new Date(m.created).toLocaleString()}</div>}
-              </div>
-              <button type="button" className="btn btn-sm" onClick={() => forget(m.id)}>Remove</button>
+              {editingId === m.id ? (
+                <div className="row" style={{ flex: 1 }}>
+                  <input
+                    aria-label={`Edit memory #${m.id}`}
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                  />
+                  <button type="button" className="btn btn-sm primary" onClick={() => saveEdit(m.id)} disabled={busy}>Save</button>
+                  <button type="button" className="btn btn-sm" onClick={cancelEdit} disabled={busy}>Cancel</button>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <code>#{m.id}</code> <span>{m.text}</span>
+                    {m.created && <div className="muted" style={{ fontSize: 12 }}>{new Date(m.created).toLocaleString()}</div>}
+                  </div>
+                  <div className="row">
+                    <button type="button" className="btn btn-sm" onClick={() => startEdit(m)}>Edit</button>
+                    <button type="button" className="btn btn-sm" onClick={() => forget(m.id)}>Remove</button>
+                  </div>
+                </>
+              )}
             </div>
           ))}
         </div>

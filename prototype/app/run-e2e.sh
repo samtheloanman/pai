@@ -2,6 +2,7 @@
 # Live-server e2e: fake LiteLLM + uvicorn on temp dirs, embedder off. Needs no docker.
 cd "$(dirname "$0")" || exit 1
 PY=${PY:-.venv/bin/python}
+[ -x "$PY" ] || PY=python3
 APP_PORT=${PAI_E2E_APP_PORT:-8099}
 FAKE_PORT=${PAI_E2E_FAKE_PORT:-4999}
 for p in $APP_PORT $FAKE_PORT; do
@@ -23,11 +24,11 @@ AUDIT_CONTENT=0 DATA_DIR=$T PAI_SHARED_DIR=$T PAI_EMBED=off PAI_VAULT_KEY=e2e-te
 ok=
 for i in $(seq 1 60); do
   kill -0 $APP_PID 2>/dev/null && kill -0 $FAKE_PID 2>/dev/null || break
-  curl -sf "$PAI_E2E_BASE/api/health" >/dev/null && { ok=1; break; }
+  $PY -c "import urllib.request; urllib.request.urlopen('$PAI_E2E_BASE/api/health', timeout=2)" 2>/dev/null && { ok=1; break; }
   sleep 0.5
 done
 if [ -z "$ok" ] || ! kill -0 $APP_PID 2>/dev/null || ! kill -0 $FAKE_PID 2>/dev/null; then
   echo "run-e2e: app or fake LiteLLM did not start" >&2
   exit 1
 fi
-PAI_E2E=1 $PY -m pytest -q -m e2e tests/test_e2e.py
+PAI_E2E=1 PAI_E2E_DATA_DIR=$T $PY -m pytest -q -m e2e tests/test_e2e.py

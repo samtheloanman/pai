@@ -12,9 +12,9 @@ Goal: a fresh machine goes from power-on to a useful local assistant without a t
 |---|---|---|
 | Docker prototype: local model, voice, vault, approvals, audit log | — | Done |
 | Install guide an AI agent can follow ([INSTALL.md](INSTALL.md)) | — | Done |
-| First-boot interview and "what I will and won't do" page | APP-3, APP-4 | In progress |
-| Memory you can view and delete (SQLite + sqlite-vec) | APP-5 | In progress |
-| Every send / delete / spend action asks first | APP-12 | In progress |
+| First-boot interview and "what I will and won't do" page | APP-3, APP-4 | Done |
+| Memory you can view, edit, and delete (SQLite + sqlite-vec) | APP-5 | Done |
+| Every send / delete / spend action asks first | APP-12 | Done |
 | Installable web app (PWA) on phone and desktop | APP-1 | Next |
 | Pairing by QR code onto a private network | APP-2 | Next |
 | Connectors: calendar, email, local folders (each off by default) | APP-6 | Next |
@@ -30,7 +30,7 @@ Goal: a fresh machine goes from power-on to a useful local assistant without a t
 | Database-safe updates and pre-update backup | OS-10 | Next |
 | Factory reset back to first boot | OS-12 | Next |
 | Ansible playbook for dev boxes | OS-9 | Next |
-| No login → owner login and session handling | — | In progress (PR, plan Phase 1) |
+| No login → owner login and session handling | — | Done |
 
 ## Later (2027)
 

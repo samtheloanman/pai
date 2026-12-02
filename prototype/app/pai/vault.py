@@ -31,6 +31,19 @@ def add_memory(con, text: str, embed: Callable[[str], list[float]] | None = None
     return mid
 
 
+def update_memory(con, mid: int, text: str, embed: Callable[[str], list[float]] | None = None) -> bool:
+    with con:
+        cur = con.execute("update memories set text = ? where id = ?", (text, mid))
+        if cur.rowcount == 0:
+            return False
+        if embed:
+            vec = embed(text)
+            _vec_table(con, len(vec))
+            con.execute("delete from memories_vec where rowid = ?", (mid,))
+            con.execute("insert into memories_vec (rowid, embedding) values (?, ?)", (mid, sqlite_vec.serialize_float32(vec)))
+    return True
+
+
 def _fts_query(q: str) -> str:
     # quote every token so user text like  foo"  or  AND  is data, not FTS5 syntax; OR for recall
     # tokens under 3 chars (is, my, on) are dropped unless numeric: they match nearly everything

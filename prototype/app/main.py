@@ -51,7 +51,7 @@ THINK = re.compile(r"<think>.*?</think>", re.S)
 
 def db():
     os.makedirs(DATA_DIR, exist_ok=True)
-    return store.connect(os.path.join(DATA_DIR, "pai.db"), key=vaultkey.get())
+    return store.connect_pooled(os.path.join(DATA_DIR, "pai.db"), key=vaultkey.get())
 
 
 def profile() -> dict[str, str]:
@@ -601,6 +601,23 @@ def put_rules(r: RulesIn):
 def memories():
     with closing(db()) as con:
         return [{"id": i, "text": t, "created": c} for i, t, c in con.execute("select id, text, created from memories order by id desc")]
+
+
+@app.put("/api/memories/{mid}")
+def edit_memory(mid: int, r: RulesIn):
+    text = r.text.strip()
+    if not text:
+        raise HTTPException(400, "memory text cannot be empty")
+    audited("memory_updated", memory_id=mid, text=text)
+    with closing(db()) as con:
+        try:
+            ok = vault.update_memory(con, mid, text, embed=embed.embed)
+        except Exception as e:
+            log.warning("memory updated without vector: %s", e)
+            ok = vault.update_memory(con, mid, text)
+    if not ok:
+        raise HTTPException(404, "memory not found")
+    return {"id": mid, "text": text}
 
 
 @app.delete("/api/memories/{mid}")

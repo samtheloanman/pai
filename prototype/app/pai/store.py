@@ -1,4 +1,6 @@
 """SQLite storage with versioned, additive-only migrations (index = version - 1)."""
+import os
+import threading
 import sqlcipher3 as sqlcipher
 import sqlite_vec
 
@@ -115,10 +117,10 @@ class VaultKeyError(Exception):
     """The vault is encrypted and the key is missing or wrong."""
 
 
-def connect(path: str, key: str | None = None, migrations: list[str] | None = None):
+def connect(path: str, key: str | None = None, migrations: list[str] | None = None, *, check_same_thread: bool = True):
     migrations = MIGRATIONS if migrations is None else migrations  # the audit db passes its own list
     latest = len(migrations)
-    con = sqlcipher.connect(path)
+    con = sqlcipher.connect(path, check_same_thread=check_same_thread)
     try:
         if key is not None:
             con.execute("pragma key = '" + key.replace("'", "''") + "'")  # quoted, never logged
@@ -147,3 +149,97 @@ def connect(path: str, key: str | None = None, migrations: list[str] | None = No
         con.close()
         raise
     return con
+
+
+class _PooledConn:
+    """Thread-safe handle to a process-wide SQLCipher connection; close() is a no-op so KDF runs once."""
+
+    def __init__(self, con, lock: threading.RLock):
+        self._con = con
+        self._lock = lock
+
+    def __getattr__(self, name: str):
+        return getattr(self._con, name)
+
+    def execute(self, *args, **kwargs):
+        with self._lock:
+            return self._con.execute(*args, **kwargs)
+
+    def executemany(self, *args, **kwargs):
+        with self._lock:
+            return self._con.executemany(*args, **kwargs)
+
+    def executescript(self, *args, **kwargs):
+        with self._lock:
+            return self._con.executescript(*args, **kwargs)
+
+    def commit(self):
+        with self._lock:
+            return self._con.commit()
+
+    def rollback(self):
+        with self._lock:
+            return self._con.rollback()
+
+    def __enter__(self):
+        self._lock.acquire()
+        try:
+            self._con.__enter__()
+            return self
+        except BaseException:
+            self._lock.release()
+            raise
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            return self._con.__exit__(exc_type, exc, tb)
+        finally:
+            self._lock.release()
+
+    def close(self) -> None:
+        pass
+
+
+_pool_guard = threading.Lock()
+_pool: dict[tuple[str, str | None, bool], tuple[object, threading.RLock, tuple[int, int] | None]] = {}
+
+
+def _file_id(path: str) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+        return (st.st_dev, st.st_ino)
+    except OSError:
+        return None
+
+
+def connect_pooled(path: str, key: str | None = None, migrations: list[str] | None = None, *, autocommit: bool = False):
+    """Return a locked, reusable SQLCipher connection for (path, key, autocommit).
+
+    Reopens automatically if the underlying file was deleted or replaced (e.g. backup restore or test cleanup).
+    """
+    abs_path = os.path.abspath(path)
+    cache_key = (abs_path, key, autocommit)
+    with _pool_guard:
+        entry = _pool.get(cache_key)
+        if entry is None:
+            lock = threading.RLock()
+            _pool[cache_key] = (None, lock, None)
+        else:
+            _, lock, _ = entry
+    with lock:
+        with _pool_guard:
+            con, _, fid = _pool[cache_key]
+        cur_fid = _file_id(abs_path)
+        if con is not None and (cur_fid is None or cur_fid != fid):
+            try:
+                con.close()
+            except Exception:
+                pass
+            con = None
+        if con is None:
+            con = connect(abs_path, key=key, migrations=migrations, check_same_thread=False)
+            if autocommit:
+                con.isolation_level = None
+            with _pool_guard:
+                _pool[cache_key] = (con, lock, _file_id(abs_path))
+        return _PooledConn(con, lock)

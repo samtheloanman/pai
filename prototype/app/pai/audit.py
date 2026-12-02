@@ -25,7 +25,7 @@ from contextlib import closing
 from pai import store, vaultkey
 
 KINDS = {"model_call", "route", "action_proposed", "action_confirmed", "action_rejected",
-         "memory_added", "memory_deleted", "outbound", "config_changed",
+         "memory_added", "memory_updated", "memory_deleted", "outbound", "config_changed",
          "owner_created", "auth_login", "auth_login_failed", "auth_logout", "auth_locked",
          "device_pairing_started", "device_paired", "device_pair_failed", "device_revoked"}
 CONTENT_FIELDS = {"prompt", "reply", "text", "answer"}
@@ -43,10 +43,8 @@ MIGRATIONS = [
 
 
 def _con():
-    con = store.connect(os.path.join(os.environ.get("DATA_DIR", "/data"), "audit.db"),
-                        key=vaultkey.get(), migrations=MIGRATIONS)
-    con.isolation_level = None  # autocommit; record() opens its own BEGIN IMMEDIATE
-    return con
+    return store.connect_pooled(os.path.join(os.environ.get("DATA_DIR", "/data"), "audit.db"),
+                                key=vaultkey.get(), migrations=MIGRATIONS, autocommit=True)
 
 
 def _hash(prev: str, ts: str, kind: str, fields: str) -> str:
