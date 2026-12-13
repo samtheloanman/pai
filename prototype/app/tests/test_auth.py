@@ -203,7 +203,7 @@ def test_devices_are_listed_and_revoking_cuts_access(client, paired):
     phone, body = paired
     devices = client.get("/api/devices").json()
     assert [d["name"] for d in devices] == ["Sam's phone"]
-    assert set(devices[0]) == {"id", "name", "created", "last_seen"}
+    assert set(devices[0]) == {"id", "name", "created", "last_seen", "scope"}
     assert client.delete(f"/api/devices/{body['device_id']}").status_code == 200
     assert phone.get("/api/memories").status_code == 401
     assert client.get("/api/devices").json() == []
@@ -248,3 +248,62 @@ def test_bearer_write_from_the_app_origin_is_allowed(paired):
 
 def auth_pass(_client):
     return PASS
+
+
+# --- agent scope (read-only devices) ---------------------------------------------------------------------------
+
+AGENT_ALLOWED = {("GET", "/api/memories"), ("GET", "/api/rules"), ("GET", "/api/actions"), ("GET", "/api/activity"),
+                 ("GET", "/api/activity/verify"), ("POST", "/api/auth/logout")}
+
+
+@pytest.fixture
+def agent(client):
+    """A device paired with the read-only agent scope."""
+    code = client.post("/api/devices/pairing", json={"scope": "agent"}).json()["code"]
+    bot = TestClient(main.app)
+    r = bot.post("/api/auth/pair", json={"code": code, "name": "watchdog"})
+    assert r.status_code == 200, r.text
+    return bot, r.json()
+
+
+def test_pairing_defaults_to_owner_scope(client, paired):
+    phone, info = paired
+    assert [d["scope"] for d in client.get("/api/devices").json()] == ["owner"]
+    assert phone.post("/api/devices/pairing").status_code == 200
+
+
+def test_agent_device_is_listed_with_its_scope(client, agent):
+    assert [(d["name"], d["scope"]) for d in client.get("/api/devices").json()] == [("watchdog", "agent")]
+
+
+@pytest.mark.parametrize("path", ["/api/memories", "/api/rules", "/api/actions", "/api/activity", "/api/activity/verify"])
+def test_agent_device_can_read(agent, path):
+    bot, info = agent
+    assert bot.get(path).status_code == 200
+    bearer = TestClient(main.app).get(path, headers={"Authorization": f"Bearer {info['token']}"})
+    assert bearer.status_code == 200
+
+
+def test_agent_device_is_refused_everything_outside_its_read_list(agent):
+    bot, _ = agent
+    refused = [(m, p) for m, p in api_routes() if p not in PUBLIC and (m, p) not in AGENT_ALLOWED]
+    assert len(refused) > 20
+    for method, path in refused:
+        r = bot.request(method, path.replace("{mid}", "1").replace("{aid}", "1").replace("{did}", "x"), json={})
+        assert r.status_code == 403, f"{method} {path} -> {r.status_code}"
+
+
+def test_agent_device_cannot_mint_an_owner_pairing_code(client, agent):
+    bot, _ = agent
+    assert bot.post("/api/devices/pairing", json={"scope": "owner"}).status_code == 403
+    assert len(client.get("/api/devices").json()) == 1
+
+
+def test_agent_device_can_sign_itself_out(agent):
+    bot, _ = agent
+    assert bot.post("/api/auth/logout").status_code == 200
+    assert bot.get("/api/memories").status_code == 401
+
+
+def test_unknown_scope_is_rejected(client):
+    assert client.post("/api/devices/pairing", json={"scope": "admin"}).status_code == 422

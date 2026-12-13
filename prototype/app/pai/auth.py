@@ -121,7 +121,7 @@ def lookup(token: str | None) -> dict | None:
         return None
     th, now = hash_token(token), time.time()
     with closing(_db()) as con, con:
-        row = con.execute("""select t.token_hash, t.device_id, t.expires, t.last_seen, d.name
+        row = con.execute("""select t.token_hash, t.device_id, t.expires, t.last_seen, d.name, d.scope
                              from auth_tokens t left join devices d on d.id = t.device_id
                              where t.token_hash = ?""", (th,)).fetchone()
         if not row or not hmac.compare_digest(row[0], th):
@@ -133,7 +133,7 @@ def lookup(token: str | None) -> dict | None:
             con.execute("update auth_tokens set last_seen = ? where token_hash = ?", (now, th))
             if row[1]:
                 con.execute("update devices set last_seen = ? where id = ?", (now, row[1]))
-    return {"device_id": row[1], "device": row[4]}
+    return {"device_id": row[1], "device": row[4], "scope": row[5] or "owner"}  # browser sessions have no device
 
 
 def revoke_token(token: str | None) -> None:
@@ -148,33 +148,36 @@ def _norm(code: str) -> str:
     return "".join(ch for ch in code.upper() if ch.isalnum())
 
 
-def new_pairing_code() -> str:
+def new_pairing_code(scope: str = "owner") -> str:
     raw = "".join(secrets.choice(_ALPHABET) for _ in range(10))
     now = time.time()
     with closing(_db()) as con, con:
         con.execute("delete from pairing_codes where expires <= ? or used is not null", (now,))
-        con.execute("insert into pairing_codes (code_hash, created, expires) values (?,?,?)",
-                    (hash_token(raw), now, now + PAIRING_TTL))
+        con.execute("insert into pairing_codes (code_hash, created, expires, scope) values (?,?,?,?)",
+                    (hash_token(raw), now, now + PAIRING_TTL, scope))
     return f"{raw[:5]}-{raw[5:]}"
 
 
 def redeem_pairing_code(code: str, name: str) -> str | None:
-    """Device id on success. The code is marked used in the same transaction that checks it."""
-    now = time.time()
+    """Device id on success. The code is marked used in the same transaction that checks it.
+    The device takes the scope the owner chose when creating the code."""
+    now, code_hash = time.time(), hash_token(_norm(code))
     with closing(_db()) as con, con:
         cur = con.execute("update pairing_codes set used = ? where code_hash = ? and used is null and expires > ?",
-                          (now, hash_token(_norm(code)), now))
+                          (now, code_hash, now))
         if cur.rowcount != 1:
             return None
+        scope = con.execute("select scope from pairing_codes where code_hash = ?", (code_hash,)).fetchone()[0]
         did = secrets.token_hex(8)
-        con.execute("insert into devices (id, name, created, last_seen) values (?,?,?,?)", (did, name, now, now))
+        con.execute("insert into devices (id, name, created, last_seen, scope) values (?,?,?,?,?)",
+                    (did, name, now, now, scope))
     return did
 
 
 def list_devices() -> list[dict]:
     with closing(_db()) as con:
-        rows = con.execute("select id, name, created, last_seen from devices order by created").fetchall()
-    return [{"id": i, "name": n, "created": c, "last_seen": s} for i, n, c, s in rows]
+        rows = con.execute("select id, name, created, last_seen, scope from devices order by created").fetchall()
+    return [{"id": i, "name": n, "created": c, "last_seen": s, "scope": sc} for i, n, c, s, sc in rows]
 
 
 def revoke_device(did: str) -> bool:
