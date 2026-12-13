@@ -1,0 +1,8 @@
+# Test-only layer for os/test/rollback.sh. Never ship it: it trusts a plain-HTTP registry on the VM host
+# and lets the test user run sudo without a password.
+ARG BASE
+FROM ${BASE}
+ARG REGISTRY=10.0.2.2:5055
+RUN printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "$REGISTRY" > /etc/containers/registries.conf.d/pai-test.conf \
+ && printf '%%wheel ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/pai-test && chmod 0440 /etc/sudoers.d/pai-test
+RUN bootc container lint

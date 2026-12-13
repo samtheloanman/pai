@@ -1,0 +1,6 @@
+# PAI OS image (bootc). Skeleton: the base, a version marker and the lint gate. Services land here next.
+# Build: podman build --build-arg PAI_OS_VERSION=<version> -t pai-os:<version> os/
+FROM quay.io/fedora/fedora-bootc:45@sha256:9d63be4f21bfe519d2904c51307b41ba267b93a98b31c7eb4ccc26d6db6004a9
+ARG PAI_OS_VERSION=dev
+RUN mkdir -p /usr/share/pai && echo "$PAI_OS_VERSION" > /usr/share/pai/os-version
+RUN bootc container lint
