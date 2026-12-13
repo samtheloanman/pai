@@ -105,6 +105,11 @@ MIGRATIONS: list[str] = [
     create index auth_tokens_device on auth_tokens (device_id);
     create table pairing_codes (code_hash text primary key, created real not null, expires real not null, used real);
     """,
+    # v8: device scope. 'owner' may do everything; 'agent' is read-only (see AGENT_API in main.py)
+    """
+    alter table devices add column scope text not null default 'owner' check (scope in ('owner', 'agent'));
+    alter table pairing_codes add column scope text not null default 'owner' check (scope in ('owner', 'agent'));
+    """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 

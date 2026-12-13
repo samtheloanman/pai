@@ -68,10 +68,27 @@ services:
     depends_on: [litellm, speaches]
     restart: unless-stopped
 
+  # Read-only mini-agent (see agents/watchdog). Off unless started with --profile agents. Its token is an
+  # 'agent' device token the owner pairs in the app; it can read the activity log and pending actions, nothing else.
+  watchdog:
+    profiles: [agents]
+    image: python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+    command: ["python", "/agent/watchdog.py"]
+    user: "${PAI_AGENT_UID:-1000}:${PAI_AGENT_GID:-1000}"  # the token file's owner, so the file can stay 0400
+    secrets: [agent_token]
+    volumes: ["./agents/watchdog:/agent:ro"]
+    networks: [internal]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on: [app]
+    restart: unless-stopped
+
 # Read from the PAI_VAULT_KEY of the shell that runs compose; scripts/pai-up fills it from the key store (macOS Keychain,
 # systemd-creds, or ~/.config/pai/vault-key) so the key is not kept in .env. Docker mounts it at /run/secrets/vault_key.
 secrets:
   vault_key: {environment: PAI_VAULT_KEY}
+  agent_token: {file: "${PAI_AGENT_TOKEN_FILE:-./agent-token}"}  # mode 0600, outside git (see agents/watchdog/README.md)
 
 networks:
   internal: {internal: true}

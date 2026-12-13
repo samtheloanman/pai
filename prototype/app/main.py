@@ -11,6 +11,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager, closing
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
@@ -256,6 +257,9 @@ app = FastAPI(title="PAI prototype", lifespan=lifespan)
 PUBLIC_API = {"/api/health", "/api/auth/status", "/api/auth/setup", "/api/auth/login", "/api/auth/pair"}
 APP_ORIGINS = ["capacitor://localhost", "https://localhost"]  # the Capacitor phone app (iOS, Android)
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+# All an 'agent' device may call. Deny by default: a new route is closed to agents until it is listed here.
+AGENT_API = {("GET", "/api/memories"), ("GET", "/api/rules"), ("GET", "/api/actions"), ("GET", "/api/activity"),
+             ("GET", "/api/activity/verify"), ("POST", "/api/auth/logout")}
 
 
 def _token(request: Request) -> tuple[str | None, bool]:
@@ -285,6 +289,8 @@ async def require_login(request: Request, call_next):
         return JSONResponse({"detail": "sign in required"}, status_code=401)
     if request.method in UNSAFE and not bearer and not _same_origin(request):
         return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+    if session["scope"] == "agent" and (request.method, path) not in AGENT_API:
+        return JSONResponse({"detail": "this device is read-only"}, status_code=403)
     request.state.session = session
     request.state.token = token
     return await call_next(request)
@@ -313,6 +319,10 @@ def _throttled(t: auth.Throttle, what: str) -> None:
 
 class PassIn(BaseModel):
     passphrase: str = Field(max_length=1024)
+
+
+class PairingIn(BaseModel):
+    scope: Literal["owner", "agent"] = "owner"
 
 
 class PairIn(BaseModel):
@@ -377,9 +387,10 @@ def auth_pair(p: PairIn, request: Request, response: Response):
 
 
 @app.post("/api/devices/pairing")
-def devices_pairing():
-    code = auth.new_pairing_code()
-    audited("device_pairing_started")
+def devices_pairing(p: PairingIn | None = None):
+    scope = p.scope if p else "owner"
+    code = auth.new_pairing_code(scope)
+    audited("device_pairing_started", scope=scope)
     return {"code": code, "expires_in": auth.PAIRING_TTL}
 
 

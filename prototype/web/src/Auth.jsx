@@ -124,9 +124,11 @@ export function Devices() {
     const t = setTimeout(() => setPair(null), pair.expires_in * 1000)
     return () => clearTimeout(t)
   }, [pair])
-  const start = async () => {
+  const start = async (scope) => {
     setErr('')
-    try { setPair(await api('/api/devices/pairing', { method: 'POST' })) } catch (e) { setErr(e.message) }
+    try {
+      setPair(await api('/api/devices/pairing', { method: 'POST', body: JSON.stringify({ scope }) }))
+    } catch (e) { setErr(e.message) }
   }
   const revoke = async (d) => {
     if (!window.confirm(`Remove ${d.name}? It will be signed out at once.`)) return
@@ -137,7 +139,8 @@ export function Devices() {
       <h2>Devices</h2>
       <p>Phones and laptops paired with this box. Removing one signs it out at once.</p>
       <div className="row">
-        <button type="button" className="btn primary" onClick={start}>Pair a new device</button>
+        <button type="button" className="btn primary" onClick={() => start('owner')}>Pair a new device</button>
+        <button type="button" className="btn" onClick={() => start('agent')}>Pair a read-only agent</button>
         <button type="button" className="btn" onClick={signOut}>Sign out of this browser</button>
       </div>
       {pair && (
@@ -152,7 +155,7 @@ export function Devices() {
       {list && list.map((d) => (
         <div className="mem row" key={d.id} style={{ justifyContent: 'space-between' }}>
           <div>
-            <strong>{d.name}</strong>
+            <strong>{d.name}</strong>{d.scope === 'agent' && <span style={{ color: 'var(--muted)' }}> · read-only agent</span>}
             <div style={{ color: 'var(--muted)', fontSize: 13 }}>Paired {when(d.created)} · last seen {when(d.last_seen)}</div>
           </div>
           <button type="button" className="btn btn-sm" onClick={() => revoke(d)} aria-label={`Remove ${d.name}`}>Remove</button>
