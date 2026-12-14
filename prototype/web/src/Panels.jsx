@@ -61,6 +61,7 @@ export function Setup({ onDone, onStatusChange }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [step, setStep] = useState(1)
+  const [editKey, setEditKey] = useState(null) // set when revisiting an earlier answer
 
   const load = async () => {
     try {
@@ -97,9 +98,10 @@ export function Setup({ onDone, onStatusChange }) {
     setErr('')
     setBusy(true)
     try {
-      const updated = await api('/api/interview', { method: 'POST', body: JSON.stringify({ key: s.key, value: val }) })
+      const updated = await api('/api/interview', { method: 'POST', body: JSON.stringify({ key: editKey || s.key, value: val }) })
       setS(updated)
       setAnswer('')
+      setEditKey(null)
       const ob = await api('/api/onboarding').catch(() => null)
       if (ob) setOnb(ob)
       onStatusChange?.()
@@ -172,7 +174,16 @@ export function Setup({ onDone, onStatusChange }) {
     }
   }
 
-  const suggestions = (s.key && PRESETS[s.key]) || []
+  const questions = onb?.questions || []
+  const shownKey = editKey || s.key
+  const shown = questions.find((q) => q.key === shownKey)
+  const shownIdx = questions.findIndex((q) => q.key === shownKey)
+  const openQuestion = (q) => { if (busy) return; setErr(''); setEditKey(q.key); setAnswer(q.answer || '') }
+  const back = () => {
+    const i = shownIdx >= 0 ? shownIdx : questions.length
+    if (i > 0) openQuestion(questions[i - 1])
+  }
+  const suggestions = (shownKey && PRESETS[shownKey]) || []
 
   return (
     <section className="panel onboarding-wizard">
@@ -280,10 +291,14 @@ export function Setup({ onDone, onStatusChange }) {
             <div className="bar" aria-hidden><i style={{ width: `${(s.answered / s.total) * 100}%` }} /></div>
             <div className="q-list">
               {(onb?.questions || []).map((q, idx) => {
-                const isCurrent = s.key === q.key && !s.done
+                const isCurrent = shownKey === q.key && (!s.done || editKey)
                 const isAnswered = Boolean(q.answer)
                 return (
-                  <div key={q.key} className={`q-item ${isCurrent ? 'current' : ''} ${isAnswered ? 'answered' : ''}`}>
+                  <div key={q.key} className={`q-item ${isCurrent ? 'current' : ''} ${isAnswered ? 'answered' : ''}`}
+                    role={isAnswered ? 'button' : undefined} tabIndex={isAnswered ? 0 : undefined}
+                    style={isAnswered ? { cursor: 'pointer' } : undefined} title={isAnswered ? 'Change this answer' : undefined}
+                    onClick={isAnswered ? () => openQuestion(q) : undefined}
+                    onKeyDown={isAnswered ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openQuestion(q) } } : undefined}>
                     <span className="q-idx">{isAnswered ? '✓' : idx + 1}</span>
                     <div className="q-meta">
                       <div className="q-title">{q.question}</div>
@@ -301,13 +316,14 @@ export function Setup({ onDone, onStatusChange }) {
           </div>
 
           <div className="wiz-q-main">
-            {s.done ? (
+            {s.done && !editKey ? (
               <div className="done-card">
                 <h3>Generate Operating Rules</h3>
                 <p className="muted">
                   All 8 profile questions are saved. PAI will now draft a plain-language set of operating rules from your answers using the local model.
                 </p>
                 <div className="row" style={{ marginTop: 8 }}>
+                  <button type="button" className="btn" onClick={back} disabled={busy}>← Back</button>
                   <button type="button" className="btn primary" onClick={draft} disabled={busy}>
                     {busy ? 'Drafting rules locally…' : 'Draft my rules'}
                   </button>
@@ -320,8 +336,8 @@ export function Setup({ onDone, onStatusChange }) {
               </div>
             ) : (
               <form className="question-card" onSubmit={(e) => { e.preventDefault(); next() }}>
-                <div className="q-step-meta muted">Question {s.answered + 1} of {s.total}</div>
-                <label htmlFor="ans" className="q-prompt"><strong>{s.question}</strong></label>
+                <div className="q-step-meta muted">Question {shownIdx >= 0 ? shownIdx + 1 : s.answered + 1} of {s.total}{editKey ? ' · editing' : ''}</div>
+                <label htmlFor="ans" className="q-prompt"><strong>{shown?.question || s.question}</strong></label>
                 <textarea
                   id="ans"
                   value={answer}
@@ -342,7 +358,11 @@ export function Setup({ onDone, onStatusChange }) {
                   </div>
                 )}
                 <div className="row" style={{ marginTop: 6 }}>
-                  <button type="submit" className="btn primary" disabled={busy}>Save &amp; next</button>
+                  <button type="button" className="btn" onClick={back} disabled={busy || shownIdx === 0}>← Back</button>
+                  <button type="submit" className="btn primary" disabled={busy}>{editKey ? 'Save' : 'Save & next'}</button>
+                  {editKey && (
+                    <button type="button" className="btn" onClick={() => { setEditKey(null); setAnswer('') }} disabled={busy}>Cancel</button>
+                  )}
                   <button type="button" className={`btn ${recording ? 'primary' : ''}`} onClick={toggle} aria-label="Answer by voice">
                     <Mic size={15} style={{ verticalAlign: -2 }} /> {recording ? 'Stop recording' : 'Speak'}
                   </button>
